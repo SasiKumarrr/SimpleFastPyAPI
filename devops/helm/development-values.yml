@@ -1,0 +1,50 @@
+namespace: bhcapplication
+
+frontend:
+  name: be-ml
+  image: ""
+  port: 80
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  env:
+    VITE_NODE_ENV: ""
+    VITE_AWS_KEY: ""
+    VITE_AWS_SECRET_KEY: ""
+    VITE_AWS_REGION: ""
+    VITE_SECRET_NAME: ""
+    VITE_BACKEND_URL: ""
+
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "30m"
+    limits:
+      memory: "256Mi"
+      cpu: "50m"
+
+  healthcheck:
+    liveness:
+      path: "/"
+      initialDelaySeconds: 30
+      periodSeconds: 30
+      timeoutSeconds: 5
+      failureThreshold: 3
+    readiness:
+      path: "/"
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  service:
+    name: beml
+    type: ClusterIP
+    port: 80
+    sessionAffinity: None
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80

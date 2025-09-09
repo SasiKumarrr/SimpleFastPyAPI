@@ -1,0 +1,72 @@
+name: BHC App Deployment
+
+on:
+  push:
+    branches:
+      - development
+      - staging
+      - helmpass
+
+jobs:
+  pre-deployment-validation:
+    runs-on: ubuntu-latest
+    outputs:
+      secret_name: ${{ steps.set-vars.outputs.secret_name }}
+      platform: ${{ steps.set-vars.outputs.platform }}
+      envcreation: ${{ steps.set-vars.outputs.envcreation }}
+      branch_name: ${{ steps.set-vars.outputs.branch_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yq (Go version)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget
+          wget -qO /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.47.1/yq_linux_amd64
+          chmod +x /usr/local/bin/yq
+          yq --version
+
+      - name: Set variables using yq
+        id: set-vars
+        run: |
+          echo "Branch is: $GITHUB_REF_NAME"
+          SECRET_NAME=$(yq e ".\"$GITHUB_REF_NAME\".secrets" .github/workflows/secrets/envs.yaml)
+          PLATFORM=$(yq e ".\"$GITHUB_REF_NAME\".platform" .github/workflows/secrets/envs.yaml)
+          ENVCREATION=$(yq e ".\"$GITHUB_REF_NAME\".envcreation" .github/workflows/secrets/envs.yaml)
+          echo "secret_name=$SECRET_NAME" >> $GITHUB_OUTPUT
+          echo "platform=$PLATFORM" >> $GITHUB_OUTPUT
+          echo "envcreation=$ENVCREATION" >> $GITHUB_OUTPUT
+          echo "branch_name=${GITHUB_REF_NAME##*/}" >> $GITHUB_OUTPUT
+
+  Deploy-to-AWS:
+    if: needs.pre-deployment-validation.outputs.platform == 'aws'
+    runs-on: [self-hosted, awsfrontend]
+    needs: pre-deployment-validation
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: sudo apt-get update && sudo apt-get install -y ansible
+
+      - name: Create env file on AWS runner
+        run: echo "${{ secrets[needs.pre-deployment-validation.outputs.secret_name] }}" > secrets_env.yml
+
+      - name: Run AWS Ansible Playbook
+        run: ansible-playbook .github/workflows/ansible/aws_deploy.yml -e "@secrets_env.yml" -e "envcreation=${{ needs.pre-deployment-validation.outputs.envcreation }}" -e "platform=${{ needs.pre-deployment-validation.outputs.platform }}"   -e "branch_name=${{ needs.pre-deployment-validation.outputs.branch_name }}"
+
+  Deploy-to-AZURE:
+    if: needs.pre-deployment-validation.outputs.platform == 'azure'
+    runs-on: [self-hosted, azurefrontend]
+    needs: pre-deployment-validation
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: sudo apt-get update && sudo apt-get install -y ansible
+
+      - name: Create env file on AWS runner
+        run: echo "${{ secrets[needs.pre-deployment-validation.outputs.secret_name] }}" > secrets_env.yml
+
+      - name: Run Azure Ansible Playbook
+        run: ansible-playbook .github/workflows/ansible/azure_deploy.yml -e "@secrets_env.yml" -e "envcreation=${{ needs.pre-deployment-validation.outputs.envcreation }}" -e "platform=${{ needs.pre-deployment-validation.outputs.platform }}"  -e "branch_name=${{ needs.pre-deployment-validation.outputs.branch_name }}"

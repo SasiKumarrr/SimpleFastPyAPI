@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.frontend.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: {{ .Values.frontend.name }}
+    component: frontend
+    version: {{ .Chart.AppVersion }}
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Values.frontend.name }}
+      component: frontend
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.frontend.name }}
+        component: frontend
+        version: {{ .Chart.AppVersion }}
+    spec:
+      containers:
+        - name: {{ .Values.frontend.name }}
+          image:  "{{ .Values.frontend.image }}"
+          env:
+            # Common environment variables
+            - name: VITE_NODE_ENV
+              value: "{{ .Values.frontend.env.VITE_NODE_ENV }}"
+            - name: VITE_ENVIRONMENT_PLATFORM
+              value: "{{ .Values.envcreation }}"
+            
+            {{- if eq (.Values.envcreation ) "aws" }}
+            # AWS-specific environment variables
+            - name: VITE_AWS_KEY
+              value: "{{ .Values.frontend.env.VITE_AWS_KEY }}"
+            - name: VITE_AWS_SECRET_KEY
+              value: "{{ .Values.frontend.env.VITE_AWS_SECRET_KEY }}"
+            - name: VITE_AWS_REGION
+              value: "{{ .Values.frontend.env.VITE_AWS_REGION }}"
+            - name: VITE_SECRET_NAME
+              value: "{{ .Values.frontend.env.VITE_SECRET_NAME }}"
+            {{- else if eq (.Values.envcreation ) "azure" }}
+            # Azure-specific environment variables
+            - name: VITE_BACKEND_URL
+              value: "{{ .Values.frontend.env.VITE_BACKEND_URL }}"
+            {{- end }}
+          imagePullPolicy: {{ .Values.frontend.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.frontend.port }}
+          resources:
+            requests:
+              memory: {{ .Values.frontend.resources.requests.memory  }}
+              cpu: {{ .Values.frontend.resources.requests.cpu  }}
+            limits:
+              memory: {{ .Values.frontend.resources.limits.memory }}
+              cpu: {{ .Values.frontend.resources.limits.cpu }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.frontend.healthcheck.liveness.path }}
+              port: {{ .Values.frontend.port }}
+            initialDelaySeconds: {{ .Values.frontend.healthcheck.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.frontend.healthcheck.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.frontend.healthcheck.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.frontend.healthcheck.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.frontend.healthcheck.readiness.path }}
+              port: {{ .Values.frontend.port }}
+            initialDelaySeconds: {{ .Values.frontend.healthcheck.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.frontend.healthcheck.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.frontend.healthcheck.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.frontend.healthcheck.readiness.failureThreshold }}

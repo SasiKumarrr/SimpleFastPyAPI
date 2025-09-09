@@ -1,14 +1,114 @@
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
-from app.database import get_db
-from app.models import User
+from sqlalchemy import text
+from app.database import get_db, engine
+from app.models import User, Base
 from app.schema import UserCreate, UserUpdate
+import time
+from datetime import datetime
+import os
 
 
 
-app = FastAPI()
+app = FastAPI(
+    title="Simple FastAPI",
+    description="A simple REST API with health checks",
+    version="1.0.0"
+)
 
+# Database initialization
+@app.on_event("startup")
+def create_tables():
+    """Create database tables on startup"""
+    try:
+        Base.metadata.create_all(bind=engine)
+        print("✅ Database tables created successfully")
+    except Exception as e:
+        print(f"❌ Error creating database tables: {e}")
 
+# Health Check Endpoints
+@app.get("/health")
+@app.get("/healthcheck")
+def health_check():
+    """
+    Basic health check endpoint - returns 200 if service is running
+    Used by load balancers and orchestrators for basic liveness checks
+    """
+    return {
+        "status": "healthy",
+        "timestamp": datetime.utcnow().isoformat(),
+        "service": "simple-fastapi"
+    }
+
+@app.get("/health/ready")
+@app.get("/ready")
+def readiness_check():
+    """
+    Readiness check - verifies service can handle requests
+    Checks database connectivity and other critical dependencies
+    """
+    start_time = time.time()
+    
+    try:
+        # Test database connectivity without dependency injection
+        # This avoids issues if database doesn't exist yet
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        db_status = "healthy"
+        db_response_time = round((time.time() - start_time) * 1000, 2)
+        
+        # Check if tables exist
+        try:
+            with engine.connect() as connection:
+                result = connection.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='users'"))
+                tables_exist = result.fetchone() is not None
+        except:
+            tables_exist = False
+            
+    except Exception as e:
+        db_status = "unhealthy"
+        db_response_time = round((time.time() - start_time) * 1000, 2)
+        return {
+            "status": "unhealthy",
+            "timestamp": datetime.utcnow().isoformat(),
+            "service": "simple-fastapi",
+            "checks": {
+                "database": {
+                    "status": db_status,
+                    "response_time_ms": db_response_time,
+                    "error": str(e),
+                    "tables_exist": False
+                }
+            }
+        }, 503
+    
+    return {
+        "status": "ready",
+        "timestamp": datetime.utcnow().isoformat(),
+        "service": "simple-fastapi",
+        "checks": {
+            "database": {
+                "status": db_status,
+                "response_time_ms": db_response_time,
+                "tables_exist": tables_exist
+            }
+        }
+    }
+
+@app.get("/health/live")
+@app.get("/live")
+def liveness_check():
+    """
+    Liveness check - indicates if the service should be restarted
+    Should only fail if the service is in an unrecoverable state
+    """
+    return {
+        "status": "alive",
+        "timestamp": datetime.utcnow().isoformat(),
+        "service": "simple-fastapi"
+    }
+
+# User Management Endpoints
 @app.get("/users/")
 def get_all_users(db: Session = Depends(get_db)):
     return db.query(User).all()

@@ -1,0 +1,68 @@
+---
+- name: AWS Frontend Deployment
+  hosts: localhost
+  connection: local
+  gather_facts: no
+
+  vars_files:
+    - secrets_env.yml
+  vars:
+    envcreation: "{{ envcreation }}"
+    platform: "{{ platform }}"
+    github_branch: "{{ branch_name }}"
+
+  tasks:
+    - name: Install packages
+      shell: |
+        sudo chmod +x prerequisites.sh
+        PLATFORM={{ platform }} ./prerequisites.sh
+      args:
+        chdir: "{{ lookup('env','GITHUB_WORKSPACE') }}/devops/aws"
+
+    - name: Get EKS credentials
+      shell: |
+        sudo aws eks update-kubeconfig \
+          --name {{ EKS_CLUSTER_NAME }} \
+          --region {{ AWS_REGION }}
+
+    - name: Login to Amazon ECR
+      shell: |
+        sudo aws ecr get-login-password --region {{ AWS_REGION }} \
+          | sudo docker login --username AWS --password-stdin {{ ACCOUNT_ID }}.dkr.ecr.{{ AWS_REGION }}.amazonaws.com
+
+    - name: Build application Docker image based on {{ github_branch }} branch and {{ envcreation }}  environment
+      shell: |
+        # Determine Dockerfile based on branch
+        if [ "{{ github_branch }}" = "development" ]; then
+          DOCKERFILE_PATH="devops/docker/development.Dockerfile"
+        elif [ "{{ github_branch }}" = "staging" ]; then
+          DOCKERFILE_PATH="devops/docker/staging.Dockerfile"
+        else
+          echo "Unsupported branch: {{ github_branch }}"
+          exit 1
+        fi
+        # Build Docker image (no build args - all config passed at runtime via Helm)
+        sudo docker build -f $DOCKERFILE_PATH -t {{ IMAGE_NAME }} .
+      args:
+        chdir: "{{ lookup('env','GITHUB_WORKSPACE') }}"
+
+    - name: Tag Docker image
+      shell: sudo docker tag {{ IMAGE_NAME }}:latest {{ ACCOUNT_ID }}.dkr.ecr.{{ AWS_REGION }}.amazonaws.com/{{ IMAGE_NAME }}:{{ IMAGE_NAME }}-{{ lookup('env','GITHUB_SHA') }}
+
+    - name: Push Docker image
+      shell: sudo docker push {{ ACCOUNT_ID }}.dkr.ecr.{{ AWS_REGION }}.amazonaws.com/{{ IMAGE_NAME }}:{{ IMAGE_NAME }}-{{ lookup('env','GITHUB_SHA') }}
+
+    - name: Deploy with Helm
+      shell: |
+        sudo helm upgrade {{ IMAGE_NAME }} ./helm --install \
+          --namespace {{ NAMESPACE }} \
+          --create-namespace \
+          --set frontend.image={{ ACCOUNT_ID }}.dkr.ecr.{{ AWS_REGION }}.amazonaws.com/{{ IMAGE_NAME }}:{{ IMAGE_NAME }}-{{ lookup('env','GITHUB_SHA') }}
+      args:
+        chdir: "{{ lookup('env','GITHUB_WORKSPACE') }}/devops"
+
+    - name: Cleanup Docker containers
+      shell: sudo docker container prune -f
+
+    - name: Cleanup Docker images
+      shell: sudo docker image prune -f
